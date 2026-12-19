@@ -31,6 +31,19 @@ Para adicionar responsabilidades transversais e opcionais aos cenários em tempo
   - `HintSystemDecorator`: gere pedidos de pistas pedagógicas durante a simulação, contabilizando o indicador `Dicas solicitadas`.
   - `PcapAuditDecorator`: enriquece a telemetria com a evidência de rede (`pcap_download_url`) e valida a submissão associada ao `Relatorio_Post_Mortem_URL`.
 
+## Documentação e Modelação (`docs/`)
+A pasta `docs/` contém os diagramas UML 2.5 e os relatórios técnicos das entregas:
+
+### Padrão de Criação (Factory Method)
+- `docs/diagrama_componentes_padrao_criacao.drawio.png` | `docs/diagrama_componentes_padrao_criacao.drawio`
+- `docs/diagrama_sequencia_padrao_criacao.drawio.png` | `docs/diagrama_sequencia_padrao_criacao.drawio`
+- `docs/relatorio_entrega_padrao_criacao_Miguel_Correia.pdf`
+
+### Padrão de Estrutura (Decorator)
+- `docs/diagrama_componentes_padrao_estrutura.drawio.png` | `docs/diagrama_componentes_padrao_estrutura.drawio`
+- `docs/diagrama_sequencia_padrao_estrutura.drawio.png` | `docs/diagrama_sequencia_padrao_estrutura.drawio`
+- `docs/relatorio_entrega_padrao_estrutura_Miguel_Correia.pdf`
+
 ## Como Executar Localmente
 Para testar e desenvolver localmente através do Wrangler:
 ```bash
