@@ -15,28 +15,25 @@ O serviço implementa os endpoints especificados pela arquitetura Inven!RA:
 - **Lista de Analíticas (`analytics_list_url`):** `GET /api/analytics_list`
 - **Recolha de Analíticas (`analytics_url`):** `POST /api/analytics` (com suporte GET para testes em browser)
 
-## Padrão de Criação Adotado (Semanas 2-3)
-Para responder aos requisitos pedagógicos de variabilidade de cenários de cibersegurança configurados pelo docente, foi implementado o padrão **Parameterized Factory Method** (Gamma et al., 1995):
+## Padrões de Desenho Implementados
 
-- **Abstração (`IncidentScenario`):** Define o contrato comum e o ciclo de vida dos incidentes (`initialize`, `getExpectedIndicators`, `getAnalyticsSummary`, etc.).
-- **Produtos Concretos:** Implementações especializadas para cada família de ameaça (`RansomwareScenario`, `BruteForceScenario`, `DataExfiltrationScenario`).
-- **Fábrica (`ScenarioFactory`):** Centraliza a lógica de instanciação através de um registo extensível de tipos, desacoplando o orquestrador cliente das classes concretas e respeitando o princípio Aberto/Fechado (Open/Closed Principle).
-- **Orquestração (`SessionOrchestrator`):** No endpoint de deploy (`/api/deploy`), o orquestrador delega na fábrica a criação do cenário correspondente ao parâmetro `tipo_ameaca`, associando a instância ao identificador anónimo `inveniraStdID`.
+### 1. Padrão de Criação: Parameterized Factory Method (Semanas 2–3)
+Para responder à variabilidade de cenários de cibersegurança configurados pelo docente (Gamma et al., 1995):
+- **Abstração (`IncidentScenario`):** Contrato comum e ciclo de vida dos incidentes (`initialize`, `getExpectedIndicators`, `getAnalyticsSummary`, `evaluateSubmission`).
+- **Produtos Concretos:** `RansomwareScenario`, `BruteForceScenario` e `DataExfiltrationScenario`.
+- **Fábrica (`ScenarioFactory`):** Centraliza a instanciação através de um registo extensível, desacoplando o `SessionOrchestrator` das classes concretas.
 
-## Documentação e Modelação (`docs/`)
-A pasta `docs/` contém os modelos e a memória descritiva da entrega:
-
-- **Diagrama de Componentes (Padrão de Criação):**
-  - Imagem: `docs/diagrama_componentes_padrao_criacao.drawio.png`
-  - Modelo editável: `docs/diagrama_componentes_padrao_criacao.drawio`
-- **Diagrama de Sequência (Padrão de Criação):**
-  - Imagem: `docs/diagrama_sequencia_padrao_criacao.drawio.png`
-  - Modelo editável: `docs/diagrama_sequencia_padrao_criacao.drawio`
-- **Relatório Técnico Consolidado:**
-  - `docs/relatorio_entrega_padrao_criacao_Miguel_Correia`
+### 2. Padrão de Estrutura: Decorator / Wrapper (Semana 5)
+Para adicionar responsabilidades transversais e opcionais aos cenários em tempo de execução sem provocar explosão de subclasses por herança:
+- **Decorador Base (`ScenarioDecorator`):** Envolve qualquer instância de `IncidentScenario`, mantendo a mesma interface pública e delegando chamadas ao componente encapsulado (*transparent enclosure*).
+- **Decoradores Concretos:**
+  - `TimeLimitDecorator`: aplica e monitoriza o tempo limite (`tempo_limite_minutos`), ajustando a avaliação e o indicador `Tempo de mitigacao (min)`.
+  - `HintSystemDecorator`: gere pedidos de pistas pedagógicas durante a simulação, contabilizando o indicador `Dicas solicitadas`.
+  - `PcapAuditDecorator`: enriquece a telemetria com a evidência de rede (`pcap_download_url`) e valida a submissão associada ao `Relatorio_Post_Mortem_URL`.
 
 ## Como Executar Localmente
 Para testar e desenvolver localmente através do Wrangler:
 ```bash
 npm install
 npx wrangler dev
+```

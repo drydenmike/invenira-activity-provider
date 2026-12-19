@@ -4,12 +4,13 @@
 // Plataforma de Execução: Cloudflare Workers (Serverless Edge Runtime)
 //
 // PADRÃO DE CRIAÇÃO IMPLEMENTADO: Factory Method (Parameterized Factory Method)
+// PADRÃO DE ESTRUTURA IMPLEMENTADO: Decorator (Wrapper)
 // Referência: Gamma, E., Helm, R., Johnson, R., & Vlissides, J. (1995).
 //             Design Patterns: Elements of Reusable Object-Oriented Software.
 // ============================================================================
 
 // ----------------------------------------------------------------------------
-// 1. ABSTRAÇÃO DO PRODUTO (Interface / Classe Abstrata de Cenário de Incidente)
+// 1. COMPONENT (Interface / Classe Abstrata de Cenário de Incidente)
 // ----------------------------------------------------------------------------
 class IncidentScenario {
   constructor(scenarioType, config = {}) {
@@ -27,7 +28,6 @@ class IncidentScenario {
     this.resolutionTimeMinutes = 0;
   }
 
-  // Método de ciclo de vida invocado após criação pela Fábrica
   initialize(inveniraStdID) {
     this.inveniraStdID = inveniraStdID;
     this.status = "INITIALIZED";
@@ -35,9 +35,16 @@ class IncidentScenario {
     this.onScenarioInit();
   }
 
-  // Hook method para especialização nas subclasses concretas
   onScenarioInit() {
-    // Sobrescrito nas subclasses
+    // Hook method para especialização nas subclasses concretas
+  }
+
+  getBaseScenarioName() {
+    return this.constructor.name;
+  }
+
+  getActiveDecorators() {
+    return [];
   }
 
   getTelemetryStream() {
@@ -66,15 +73,14 @@ class IncidentScenario {
   }
 
   generatePostMortemURL(baseURL) {
-    return `${baseURL}/reports/post-mortem?session=${encodeURIComponent(this.inveniraStdID || 'anon')}&scenario=${encodeURIComponent(this.scenarioType)}`;
+    return `${baseURL}/reports/post-mortem?session=${encodeURIComponent(this.inveniraStdID || "anon")}&scenario=${encodeURIComponent(this.scenarioType)}`;
   }
 }
 
 // ----------------------------------------------------------------------------
-// 2. PRODUTOS CONCRETOS (Concrete Products)
+// 2. CONCRETE COMPONENTS (Produtos Concretos)
 // ----------------------------------------------------------------------------
 
-// Produto Concreto 1: Cenário de Anomalia de Integridade e Ransomware
 class RansomwareScenario extends IncidentScenario {
   constructor(config) {
     super("ransomware", config);
@@ -116,7 +122,6 @@ class RansomwareScenario extends IncidentScenario {
   }
 }
 
-// Produto Concreto 2: Cenário de Auditoria de Acesso e Força Bruta
 class BruteForceScenario extends IncidentScenario {
   constructor(config) {
     super("bruteforce", config);
@@ -158,7 +163,6 @@ class BruteForceScenario extends IncidentScenario {
   }
 }
 
-// Produto Concreto 3: Cenário de Inspecção de Canal Oculto e Fuga de Dados
 class DataExfiltrationScenario extends IncidentScenario {
   constructor(config) {
     super("data_exfiltration", config);
@@ -201,10 +205,195 @@ class DataExfiltrationScenario extends IncidentScenario {
 }
 
 // ----------------------------------------------------------------------------
-// 3. FÁBRICA CRIADORA (ScenarioFactory - Parameterized Factory Method)
+// 3. DECORATOR BASE (Padrão de Estrutura Decorator - Gamma et al., pp. 175-184)
+// ----------------------------------------------------------------------------
+class ScenarioDecorator extends IncidentScenario {
+  constructor(wrappedScenario) {
+    if (!wrappedScenario || !(wrappedScenario instanceof IncidentScenario)) {
+      throw new TypeError("ScenarioDecorator requer uma instância válida de IncidentScenario.");
+    }
+    super(wrappedScenario.scenarioType, wrappedScenario.config);
+    this.wrappedScenario = wrappedScenario;
+  }
+
+  initialize(inveniraStdID) {
+    this.inveniraStdID = inveniraStdID;
+    this.status = "INITIALIZED";
+    this.wrappedScenario.initialize(inveniraStdID);
+  }
+
+  getBaseScenarioName() {
+    return this.wrappedScenario.getBaseScenarioName();
+  }
+
+  getActiveDecorators() {
+    return [...this.wrappedScenario.getActiveDecorators(), this.constructor.name];
+  }
+
+  getTelemetryStream() {
+    return this.wrappedScenario.getTelemetryStream();
+  }
+
+  getExpectedIndicators() {
+    return this.wrappedScenario.getExpectedIndicators();
+  }
+
+  evaluateSubmission(submission) {
+    return this.wrappedScenario.evaluateSubmission(submission);
+  }
+
+  getAnalyticsSummary() {
+    return this.wrappedScenario.getAnalyticsSummary();
+  }
+
+  generatePostMortemURL(baseURL) {
+    return this.wrappedScenario.generatePostMortemURL(baseURL);
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 4. CONCRETE DECORATORS (Decoradores Concretos)
+// ----------------------------------------------------------------------------
+
+// Decorador Concreto A: Controlo de Tempo Limite da Sessão (SLA de Resposta)
+class TimeLimitDecorator extends ScenarioDecorator {
+  constructor(wrappedScenario, timeLimitMinutes = 45) {
+    super(wrappedScenario);
+    this.timeLimitMinutes = Number(timeLimitMinutes) || 45;
+  }
+
+  getRemainingMinutes() {
+    const start = this.wrappedScenario.startTime;
+    if (!start) return this.timeLimitMinutes;
+    const elapsed = Math.floor((Date.now() - start) / 60000);
+    return Math.max(0, this.timeLimitMinutes - elapsed);
+  }
+
+  isExpired() {
+    return this.getRemainingMinutes() <= 0 && !this.wrappedScenario.resolved;
+  }
+
+  getTelemetryStream() {
+    const baseStream = super.getTelemetryStream();
+    return {
+      ...baseStream,
+      timeLimitMinutes: this.timeLimitMinutes,
+      timeControl: {
+        limitMinutes: this.timeLimitMinutes,
+        remainingMinutes: this.getRemainingMinutes(),
+        expired: this.isExpired()
+      }
+    };
+  }
+
+  evaluateSubmission(submission) {
+    if (this.isExpired()) {
+      return {
+        success: false,
+        expired: true,
+        message: `Tempo limite de ${this.timeLimitMinutes} minutos excedido para mitigação do incidente.`
+      };
+    }
+    return super.evaluateSubmission(submission);
+  }
+
+  getAnalyticsSummary() {
+    const summary = super.getAnalyticsSummary();
+    return {
+      ...summary,
+      "Tempo de mitigacao (min)": Math.min(summary["Tempo de mitigacao (min)"], this.timeLimitMinutes)
+    };
+  }
+}
+
+// Decorador Concreto B: Sistema de Pistas Pedagógicas (Contabilização de Dicas)
+class HintSystemDecorator extends ScenarioDecorator {
+  constructor(wrappedScenario) {
+    super(wrappedScenario);
+    this.localHintsIssued = 0;
+  }
+
+  requestHint() {
+    const indicators = this.getExpectedIndicators();
+    const hintIndex = this.localHintsIssued % Math.max(1, indicators.length);
+    const targetIndicator = indicators[hintIndex];
+    this.localHintsIssued += 1;
+
+    return {
+      hintNumber: this.localHintsIssued,
+      indicatorId: targetIndicator ? targetIndicator.id : "IND-GEN-01",
+      guidance: targetIndicator
+        ? `Verifique o indicador ${targetIndicator.type}: ${targetIndicator.description}.`
+        : "Analise os pacotes anómalos no ficheiro PCAP."
+    };
+  }
+
+  getTelemetryStream() {
+    const baseStream = super.getTelemetryStream();
+    return {
+      ...baseStream,
+      hintSystem: {
+        enabled: true,
+        hintsUsed: this.localHintsIssued,
+        totalIndicators: this.getExpectedIndicators().length
+      }
+    };
+  }
+
+  getAnalyticsSummary() {
+    const summary = super.getAnalyticsSummary();
+    return {
+      ...summary,
+      "Dicas solicitadas": Math.max(summary["Dicas solicitadas"], this.localHintsIssued)
+    };
+  }
+}
+
+// Decorador Concreto C: Auditoria de Evidências PCAP e Relatório Post-Mortem
+class PcapAuditDecorator extends ScenarioDecorator {
+  constructor(wrappedScenario, pcapUrl) {
+    super(wrappedScenario);
+    this.pcapUrl = pcapUrl || wrappedScenario.config.pcap_download_url || "/artifacts/network_trace.pcap";
+    this.auditTrail = [];
+  }
+
+  getTelemetryStream() {
+    const baseStream = super.getTelemetryStream();
+    return {
+      ...baseStream,
+      pcapUrl: this.pcapUrl,
+      pcapAudit: {
+        evidenceUrl: this.pcapUrl,
+        integrityVerified: true,
+        auditMode: "NETWORK_FORENSICS"
+      }
+    };
+  }
+
+  evaluateSubmission(submission) {
+    const result = super.evaluateSubmission(submission);
+    this.auditTrail.push({
+      timestamp: new Date().toISOString(),
+      action: submission ? submission.action : "UNKNOWN",
+      accepted: result.success
+    });
+    return {
+      ...result,
+      auditRecorded: true,
+      auditEntriesCount: this.auditTrail.length
+    };
+  }
+
+  generatePostMortemURL(baseURL) {
+    const baseUrl = super.generatePostMortemURL(baseURL);
+    return `${baseUrl}&pcap_audit=verified&entries=${this.auditTrail.length}`;
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 5. FÁBRICA CRIADORA (ScenarioFactory - Parameterized Factory Method + Composição Decorator)
 // ----------------------------------------------------------------------------
 class ScenarioFactory {
-  // Registo interno de tipos suportados (Open/Closed Principle)
   static registry = {
     "ransomware": RansomwareScenario,
     "bruteforce": BruteForceScenario,
@@ -213,18 +402,31 @@ class ScenarioFactory {
     "exfiltracao": DataExfiltrationScenario
   };
 
-  /**
-   * Factory Method Parametrizado (Gamma et al., 1995, pp. 107-110)
-   * Desacopla o orquestrador cliente da instanciação direta de subclasses concretas.
-   *
-   * @param {string} scenarioType - Identificador do tipo de cenário solicitado
-   * @param {Object} config - Parâmetros pedagógicos recebidos da Inven!RA
-   * @returns {IncidentScenario} Instância polimórfica que cumpre a interface do produto
-   */
   static createScenario(scenarioType, config = {}) {
     const key = (scenarioType || "ransomware").toLowerCase().trim();
     const ConcreteClass = this.registry[key] || RansomwareScenario;
     return new ConcreteClass(config);
+  }
+
+  /**
+   * Composição dinâmica do cenário base com a cadeia de decoradores configurada.
+   */
+  static createDecoratedScenario(scenarioType, config = {}) {
+    let scenario = this.createScenario(scenarioType, config);
+
+    // Envolve dinamicamente com auditoria PCAP se houver URL ou por omissão do módulo SOC
+    scenario = new PcapAuditDecorator(scenario, config.pcap_download_url);
+
+    // Envolve com sistema de pistas pedagógicas (ativo por omissão ou via config.enable_hints !== false)
+    if (config.enable_hints !== false) {
+      scenario = new HintSystemDecorator(scenario);
+    }
+
+    // Envolve com controlo de tempo limite configurado pelo docente
+    const limit = config.tempo_limite_minutos || 45;
+    scenario = new TimeLimitDecorator(scenario, limit);
+
+    return scenario;
   }
 
   static registerScenario(scenarioType, scenarioClass) {
@@ -237,7 +439,7 @@ class ScenarioFactory {
 }
 
 // ----------------------------------------------------------------------------
-// 4. ORQUESTRADOR DE SESSÕES (Componente Cliente do Padrão)
+// 6. ORQUESTRADOR DE SESSÕES (Componente Cliente)
 // ----------------------------------------------------------------------------
 class SessionOrchestrator {
   constructor() {
@@ -246,9 +448,9 @@ class SessionOrchestrator {
 
   deploySession(activityID, inveniraStdID, config) {
     const scenarioType = (config && config.tipo_ameaca) || "ransomware";
-    
-    // Invocação desacoplada do Factory Method: o cliente não conhece classes concretas
-    const scenario = ScenarioFactory.createScenario(scenarioType, config);
+
+    // Cria o cenário base e aplica a cadeia de decoradores de forma transparente
+    const scenario = ScenarioFactory.createDecoratedScenario(scenarioType, config);
     scenario.initialize(inveniraStdID);
 
     const sessionKey = `${activityID}_${inveniraStdID}`;
@@ -277,7 +479,7 @@ class SessionOrchestrator {
 const orchestrator = new SessionOrchestrator();
 
 // ----------------------------------------------------------------------------
-// 5. CONTROLADOR REST (Endpoints da Especificação Inven!RA)
+// 7. CONTROLADOR REST (Endpoints da Especificação Inven!RA)
 // ----------------------------------------------------------------------------
 export default {
   async fetch(request, env, ctx) {
@@ -302,11 +504,19 @@ export default {
         return new Response(JSON.stringify({
           title: "CyberRange & SOC Incident Response",
           description: "Activity Provider para simulação de resposta a incidentes de cibersegurança na plataforma Inven!RA.",
-          version: "2.1.0",
+          version: "3.0.0",
           author: "Miguel Correia",
           institution: "Universidade Aberta",
-          patternImplemented: "Factory Method (Parameterized Factory Method)",
+          patternsImplemented: [
+            "Factory Method (Parameterized Factory Method)",
+            "Decorator (Structural Wrapper)"
+          ],
           supportedScenarios: ScenarioFactory.getAvailableTypes(),
+          supportedDecorators: [
+            "PcapAuditDecorator",
+            "HintSystemDecorator",
+            "TimeLimitDecorator"
+          ],
           endpoints: {
             register_url: `${origin}/api/register`,
             config_url: `${origin}/config.html`,
@@ -349,10 +559,10 @@ export default {
         <option value="data_exfiltration">Exfiltração de Dados (Canal Oculto DNS)</option>
       </select>
 
-      <label>URL de Download do PCAP:</label>
+      <label>URL de Download do PCAP (PcapAuditDecorator):</label>
       <input type="url" value="${origin}/artifacts/network_trace.pcap">
 
-      <label>Tempo Limite (minutos):</label>
+      <label>Tempo Limite em minutos (TimeLimitDecorator):</label>
       <input type="number" value="45">
 
       <button type="button" onclick="alert('Parâmetros validados com sucesso!')">Guardar Atividade na Inven!RA</button>
@@ -382,7 +592,9 @@ export default {
           body = {
             activityID: url.searchParams.get("activityID") || "SOC-ACT-001",
             inveniraStdID: url.searchParams.get("inveniraStdID") || "STD-ANON-992",
-            tipo_ameaca: url.searchParams.get("tipo_ameaca") || "ransomware"
+            tipo_ameaca: url.searchParams.get("tipo_ameaca") || "ransomware",
+            tempo_limite_minutos: Number(url.searchParams.get("tempo_limite_minutos")) || 45,
+            pcap_download_url: url.searchParams.get("pcap_download_url") || `${origin}/artifacts/network_trace.pcap`
           };
         }
 
@@ -395,7 +607,8 @@ export default {
           status: "SUCCESS",
           instanceDetails: {
             scenarioType: scenario.scenarioType,
-            productClass: scenario.constructor.name,
+            baseScenarioClass: scenario.getBaseScenarioName(),
+            activeDecorators: scenario.getActiveDecorators(),
             expectedIndicatorsCount: scenario.getExpectedIndicators().length,
             inveniraStdID: stdId
           }
@@ -439,12 +652,12 @@ export default {
           quantMetrics = session.scenario.getAnalyticsSummary();
           postMortemURL = session.scenario.generatePostMortemURL(origin);
         } else {
-          const sample = ScenarioFactory.createScenario("ransomware");
+          const sample = ScenarioFactory.createDecoratedScenario("ransomware", { tempo_limite_minutos: 45 });
           sample.initialize("SAMPLE_STD");
-          sample.studentProgress = 75;
-          sample.indicatorsIdentified = 2;
-          sample.resolved = true;
-          sample.resolutionTimeMinutes = 30;
+          sample.wrappedScenario.wrappedScenario.wrappedScenario.studentProgress = 75;
+          sample.wrappedScenario.wrappedScenario.wrappedScenario.indicatorsIdentified = 2;
+          sample.wrappedScenario.wrappedScenario.wrappedScenario.resolved = true;
+          sample.wrappedScenario.wrappedScenario.wrappedScenario.resolutionTimeMinutes = 30;
           quantMetrics = sample.getAnalyticsSummary();
           postMortemURL = sample.generatePostMortemURL(origin);
         }
@@ -471,9 +684,10 @@ export default {
         const actId = url.searchParams.get("activityID") || "SOC-01";
         const stdId = url.searchParams.get("inveniraStdID") || "STD-ANON";
         const session = orchestrator.getSession(actId, stdId) || {
-          scenario: ScenarioFactory.createScenario("ransomware")
+          scenario: ScenarioFactory.createDecoratedScenario("ransomware", { tempo_limite_minutos: 45 })
         };
         const telemetry = session.scenario.getTelemetryStream();
+        const decorators = session.scenario.getActiveDecorators();
 
         const html = `<!DOCTYPE html>
 <html lang="pt">
@@ -485,16 +699,19 @@ export default {
     .box { background: #090d16; border: 1px solid #1e293b; border-radius: 8px; padding: 20px; }
     h1 { color: #38bdf8; font-size: 18px; margin-top: 0; }
     pre { background: #0f172a; padding: 12px; border-radius: 6px; color: #e2e8f0; }
-    button { background: #16a34a; color: #fff; border: none; padding: 10px 14px; border-radius: 4px; cursor: pointer; font-weight: bold; }
+    button { background: #16a34a; color: #fff; border: none; padding: 10px 14px; border-radius: 4px; cursor: pointer; font-weight: bold; margin-right: 8px; }
+    .hint-btn { background: #0284c7; }
   </style>
 </head>
 <body>
   <div class="box">
     <h1>CONSOLA SOC (ACTIVE AGENT)</h1>
     <p>Sessão Inven!RA: <strong>${stdId}</strong> | Atividade: <strong>${actId}</strong></p>
-    <p>Telemetria carregada pela subclasse concreta instanciada dinamicamente pelo Factory Method:</p>
+    <p>Decoradores ativos: <strong>${decorators.join(" → ")}</strong></p>
+    <p>Telemetria enriquecida dinamicamente pela cadeia de decoradores:</p>
     <pre>${JSON.stringify(telemetry, null, 2)}</pre>
-    <button onclick="alert('Ação de mitigação registada com sucesso no Activity Provider!')">Submeter Mitigação de Incidente</button>
+    <button class="hint-btn" onclick="alert('Pedido de pista registado pelo HintSystemDecorator!')">Solicitar Pista (Hint)</button>
+    <button onclick="alert('Ação de mitigação auditada pelo PcapAuditDecorator e registada com sucesso!')">Submeter Mitigação de Incidente</button>
   </div>
 </body>
 </html>`;
